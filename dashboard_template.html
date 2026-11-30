@@ -89,16 +89,47 @@ function drawPlans(a){
  $('planheat').innerHTML='<table class="heat-table"><thead><tr><th>Vessel / Month</th>'+months.map(m=>'<th>'+esc(monthLabel(m))+'</th>').join('')+'</tr></thead><tbody>'+names.map((v,i)=>'<tr><th scope="row">'+esc(vesselLabel(v))+'</th>'+cells[i].map((n,j)=>{let intensity=n/max,bg=n?'hsl(180, '+Math.round(15+intensity*85)+'%, '+Math.round(95-intensity*70)+'%)':'#f3f6f7';return '<td style="background:'+bg+';color:'+(intensity>.55?'white':'#183846')+'" title="'+esc(vesselLabel(v)+' · '+monthLabel(months[j])+': '+n+' unique plans')+'">'+n+'</td>'}).join('')+'</tr>').join('')+'</tbody></table><p class="sub" style="padding:8px">Darker cells indicate more unique plans. Hover over a cell for vessel, month and count.</p>';
 
 }
+function selectedDepartureReports() {
+ if (REPORTS===null) return null;
+ const from=isoDate($('from').value),to=isoDate($('to').value);
+ const reportDate=r=>(r['End Date & Time GMT']||r['Start Date & Time GMT'])?.slice(0,10);
+ const scoped=REPORTS.filter(inFleetScope);
+ return {
+  dated:scoped.filter(r=>{const day=reportDate(r);return day&&day>=from&&day<=to}),
+  undated:scoped.filter(r=>!reportDate(r))
+ };
+}
+function departureReportCards() {
+ const selected=selectedDepartureReports();
+ const title='<h2 class="section-title">Marorka departure reports</h2>';
+ if (selected===null) return title+
+  '<p class="sub">Add the refreshed voyage_legs.xlsx with IMO, ReportId and both GMT timestamp columns to see report counts.</p>';
+ const {dated,undated}=selected;
+ const eligible=dated.filter(r=>r['WR Eligibility Status']==='Eligible');
+ const candidateCount=eligible.filter(r=>r['Candidate Route GUID']).length;
+ const reviewCount=dated.filter(r=>r['WR Eligibility Status']==='Needs review'||
+  (r['WR Eligibility Status']==='Eligible'&&!r['Candidate Route GUID'])).length;
+ const coverage=eligible.length?fmt(100*candidateCount/eligible.length,1)+'%':'—';
+ return title+'<div class="cards">'+
+  card('PROVISIONAL WR COVERAGE',coverage,eligible.length?
+   fmt(candidateCount)+' of '+fmt(eligible.length)+' eligible reports have a candidate GTT match':
+   'No eligible dated reports in selection')+
+  card('DATED DEPARTURE REPORTS',fmt(dated.length),'Marorka report rows in selection')+
+  card('ELIGIBLE DATED REPORTS',fmt(eligible.length),'Port pair marked eligible')+
+  card('CANDIDATE APPROVAL MATCHES',fmt(candidateCount),'Eligible reports with a proposed GTT link')+
+  card('REPORTS NEEDING REVIEW',fmt(reviewCount),'Eligible reports without a candidate, plus reports with unresolved eligibility')+
+  '</div><p class="sub" style="margin-top:12px">Filtered by fleet, vessel and GMT report date. '+
+  fmt(undated.length)+' undated reports are excluded. This percentage measures candidate links per eligible report. See Data Quality for matches.</p>';
+}
 function renderCoverage(approvals) {
  const el=$('coverage');
  const routeRows=[...new Map(approvals.map(r=>[r._route_key,r])).values()];
  const routeCount=status=>routeRows.filter(r=>r['WR Eligibility Status']===status).length;
- let html='<h2 class="section-title">Weather Routing Coverage</h2>';
+ let html=departureReportCards()+'<h2 class="section-title section-divider">Weather Routing Coverage</h2>';
  if (LEGS===null) {
-  html+='<div class="cards">'+card('WR VOYAGE COVERAGE','—','Requires a complete dated voyage-leg export')+
-   card('ELIGIBLE LEGS','—','Voyage population unavailable')+
-   card('ELIGIBLE WITHOUT AN APPROVED PLAN','—','Voyage population unavailable')+
-   card('ELIGIBLE ROUTE IDs WITH APPROVALS',fmt(routeCount('Eligible')),'Distinct route IDs in the selected approval history')+'</div>';
+  html+='<div class="cards">'+
+   card('ELIGIBLE ROUTE IDs WITH APPROVALS',fmt(routeCount('Eligible')),'Distinct route IDs in the selected approval history')+
+   '</div><p class="sub" style="margin-top:12px">Verified voyage coverage requires a leg ledger with confirmed approvals.</p>';
  } else {
   const from=isoDate($('from').value),to=isoDate($('to').value);
   const legs=LEGS.filter(r=>inFleetScope(r)&&r['Departure (UTC)'].slice(0,10)>=from&&r['Departure (UTC)'].slice(0,10)<=to);
@@ -153,12 +184,9 @@ for(let id of ['before','after'])$(''+id).innerHTML=h.map((r,i)=>'<option value=
 function draw(){let x=h[+$('before').value],y=h[+$('after').value];let rows=['Distance (NM)','Duration (days)','Average speed (kn)','Estimated fuel consumption (MT)','CO2 (MT)','Max wave height (m)','Total cost (USD)'].map(k=>({'Metric':k,'Reference':x[k],'Compared':y[k],'Difference':x[k]!=null&&y[k]!=null?y[k]-x[k]:null,'Difference (%)':x[k]&&y[k]!=null?(y[k]/x[k]-1)*100:null}));$('comparison').innerHTML=table(rows,['Metric','Reference','Compared','Difference','Difference (%)'])+'<p class="sub" style="margin-top:15px">Reference ETD: '+dt(x['ETD (UTC)'])+' · Compared ETD: '+dt(y['ETD (UTC)'])+'<br>Reference ETA: '+dt(x['ETA (UTC)'])+' · Compared ETA: '+dt(y['ETA (UTC)'])+'</p>'}draw();$('before').onchange=draw;$('after').onchange=draw;$('route').onchange=()=>{selectedRoute=$('route').value;compare(a)}}
 function quality(a){let rows=Object.entries(RULES).map(([key,label])=>({'Check':label,'Records':a.filter(r=>r[key]).length})),flags=a.filter(r=>Object.keys(RULES).some(k=>r[k]));let review=flags.map(r=>({'Vessel':r['Vessel name'],'Route':r['Route name'],'Approved':dt(r['Approval timestamp (UTC)']),'Review notes':Object.entries(RULES).filter(([key])=>r[key]).map(([,v])=>v).join('; ')}));$('content').innerHTML='<h2>Data Quality</h2><p class="sub">Review source values without silently removing historical records.</p><div class="cards">'+card('RECORDS TO REVIEW',flags.length,'Records with at least one flag')+card('REAPPROVAL EVENTS',a.filter(r=>r['Reapproval event']).length,'Retained as approval history')+card('DELETION FLAGS',a.filter(r=>r._deleted).length,'Route or plan marked deleted')+card('WRAPPED CSV RECORDS','167','Safely decoded · entire extraction')+'</div><h2>Validation checks</h2><p class="sub">Checks may overlap. The USD 10 million cost threshold is a review aid, not proof of an error.</p>'+table(rows,['Check','Records'])+'<h2>Records to review</h2>'+table(review,['Vessel','Route','Approved','Review notes'])+'<div class="note"><b>Coverage data:</b> Coverage uses a separate dated leg ledger and verified approval links. Missing or conflicting port pairs stay under Needs review.</div>'}
 function renderMatchReview() {
- if (REPORTS===null) return;
- const from=isoDate($('from').value),to=isoDate($('to').value);
- const scoped=REPORTS.filter(inFleetScope);
- const reportDate=r=>(r['End Date & Time GMT']||r['Start Date & Time GMT'])?.slice(0,10);
- const dated=scoped.filter(r=>{const day=reportDate(r);return day&&day>=from&&day<=to});
- const undated=scoped.filter(r=>!reportDate(r));
+ const selected=selectedDepartureReports();
+ if (selected===null) return;
+ const {dated,undated}=selected;
  const rows=[...dated,...undated];
  const matchStatus='WR Match Status';
  const candidates=rows.filter(r=>r['Candidate Route GUID']);

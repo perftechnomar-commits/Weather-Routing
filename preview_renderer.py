@@ -1,8 +1,6 @@
 """Embed the reviewed HTML interface in Streamlit using the current session data."""
 from __future__ import annotations
 import json
-import streamlit as st
-import streamlit.components.v1 as components
 
 
 
@@ -16,20 +14,49 @@ def _html_template():
     return html.replace("/* PLOTLY_BUNDLE */", plotly)
 
 
-def compose_dashboard(full, audit, master=None):
-    from routing_data import fleet_roster,QUALITY_RULES
+def compose_dashboard(full, audit, master, legs=None, decisions=None):
+    import pandas as pd
+    from routing_data import QUALITY_RULES
+
+    roster = master[['ShipName', 'IMO', 'Fleet', '_master_key']].rename(
+        columns={'ShipName': 'Vessel name', '_master_key': '_vessel_key'})
+    names = roster.set_index('_vessel_key')['Vessel name']
+    def prepare_display(frame):
+        if frame is None:
+            return None
+        rows = frame.copy()
+        identity = rows['IMO'].fillna('').str.strip()
+        fallback = ('UNMAPPED-IMO:' + identity).where(identity.ne(''),
+                    'UNMAPPED-NAME:' + rows['Vessel name'].fillna('Unknown vessel'))
+        rows['_vessel_key'] = rows['_master_key'].fillna(fallback)
+        rows['Vessel name'] = rows['_vessel_key'].map(names).fillna(rows['Vessel name'])
+        return rows
+
+    full = prepare_display(full)
+    legs = prepare_display(legs)
+    if legs is not None:
+        # Prefer the approval-export display name for out-of-master vessels seen in both sources.
+        observed_names = full.drop_duplicates('_vessel_key').set_index('_vessel_key')['Vessel name']
+        legs['Vessel name'] = legs['_vessel_key'].map(observed_names).fillna(legs['Vessel name'])
+    observed = [f[roster.columns] for f in (full, legs) if f is not None]
+    roster = pd.concat([roster, *observed], ignore_index=True).drop_duplicates('_vessel_key')
+    lookup = None if decisions is None else {
+        'pairs': len(decisions), 'unresolved': sum(v is None for v in decisions.values()),
+    }
     html=_html_template()
     marker='const RAW='
     start=html.index(marker)
     end=html.index(';let view=',start)
     def serialise(frame):
         return frame.to_json(orient='records',date_format='iso').replace('</','<\\/')
-    roster=fleet_roster(master,full,full) if master is not None else None
-    replacement='const RAW='+serialise(full)+',ROSTER='+(serialise(roster) if roster is not None else '[]')+',RULES='+json.dumps(QUALITY_RULES)
+    replacement = ('const RAW=' + serialise(full) + ',ROSTER=' + serialise(roster)
+                   + ',RULES=' + json.dumps(QUALITY_RULES)
+                   + ',LEGS=' + ('null' if legs is None else serialise(legs))
+                   + ',LOOKUP=' + json.dumps(lookup))
     html=html[:start]+replacement+html[end:]
-    count=full['IMO'].nunique()
-    master_count=len(master) if master is not None else count
-    fleet_count=master['Fleet'].nunique() if master is not None else full['Fleet'].nunique()
+    count=full['_vessel_key'].nunique()
+    master_count=len(master)
+    fleet_count=master['Fleet'].nunique()
     # Keep the HTML layout while replacing extraction-specific labels with real data.
     html=html.replace('80 vessels in fleet master',f'{master_count} vessels in fleet master')
     html=html.replace('10 fleets · 55 vessels with records',f'{fleet_count} fleets · {count} vessels with records')
@@ -48,5 +75,8 @@ def compose_dashboard(full, audit, master=None):
     return html
 
 
-def render_html_dashboard(full,audit,master=None):
-    components.html(compose_dashboard(full,audit,master),height=900,scrolling=True)
+def render_html_dashboard(full, audit, master, legs=None, decisions=None):
+    import streamlit.components.v1 as components
+
+    components.html(compose_dashboard(full, audit, master, legs, decisions),
+                    height=900, scrolling=True)

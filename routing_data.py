@@ -377,3 +377,43 @@ def prepare_voyage_legs(payload, master, approvals, decisions):
         statuses.append(status)
     legs['WR Coverage Status'] = statuses
     return legs
+
+
+def prepare_voyage_snapshot(payload, master, approvals, decisions):
+    """Classify undated departure reports without claiming a voyage-level denominator."""
+    if payload is None:
+        return None
+    cols = ['Vessel Name', 'Departure Port', 'Arrival Port', 'Voyage Number']
+    try:
+        source = pd.read_excel(io.BytesIO(payload), sheet_name='Routes',
+                               dtype=str, engine='openpyxl').fillna('')
+    except (ValueError, OSError) as exc:
+        raise ValueError(f'Cannot read voyage_legs.xlsx: {exc}') from exc
+    if missing := set(cols) - set(source):
+        raise ValueError('voyage_legs.xlsx Routes sheet is missing: ' + ', '.join(sorted(missing)))
+    rows = source[cols].apply(lambda c: c.str.strip())
+    rows = rows.loc[rows.ne('').any(axis=1)].copy()
+    rows.columns = ['Vessel name', *PORT_COLUMNS, 'Voyage number']
+    name_key = lambda s: s.str.casefold().str.replace(r'[^a-z0-9]+', '', regex=True)
+    names = master.loc[master['_name_key'].ne('') & ~master['_name_key'].duplicated(keep=False)].set_index('_name_key')
+    keys = name_key(rows['Vessel name'])
+    rows['IMO'] = keys.map(names['IMO']).fillna('')
+    rows['_master_key'] = keys.map(names['_master_key'])
+    rows['Fleet'] = keys.map(names['Fleet']).fillna('Unmapped')
+    for col in [*PORT_COLUMNS, 'Voyage number']:
+        rows[col] = rows[col].str.upper()
+    rows['WR Eligibility Status'] = [eligibility_label(decisions.get(pair))
+        for pair in rows[PORT_COLUMNS].itertuples(index=False, name=None)]
+
+    join_cols = ['IMO', 'Voyage number', *PORT_COLUMNS]
+    routes = approvals.loc[approvals['Approval timestamp (UTC)'].notna(),
+                           [*join_cols, '_route_key']].copy()
+    for col in join_cols:
+        routes[col] = routes[col].fillna('').str.strip().str.upper()
+    routes = routes.loc[routes[join_cols].ne('').all(axis=1)].drop_duplicates()
+    routes = routes.loc[~routes.duplicated(join_cols, keep=False)]
+    unique_reports = rows[join_cols].ne('').all(axis=1) & ~rows.duplicated(join_cols, keep=False)
+    matches = rows.loc[unique_reports, join_cols].reset_index().merge(
+        routes, on=join_cols, how='inner', validate='one_to_one')
+    rows['Potential approval match'] = rows.index.isin(matches['index'])
+    return rows

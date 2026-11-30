@@ -2,7 +2,7 @@
 <style>*{box-sizing:border-box}body{margin:0;font:14px Inter,Segoe UI,Arial,sans-serif;background:#f3f6f7;color:#183846}aside{position:fixed;inset:0 auto 0 0;width:250px;padding:30px 22px;background:#102e3b;color:#e2eef0;overflow:auto}.brand{font-size:22px;font-weight:700;letter-spacing:1px}.eyebrow{font-size:10px;letter-spacing:2px;color:#9dbec6}label{display:block;margin:18px 0 7px;font-size:12px;font-weight:600}select,input{width:100%;padding:10px;border:1px solid #d7e2e5;border-radius:6px;font:inherit;color:#204451;background:white}aside p{font-size:12px;line-height:1.6;color:#a7c3cb}aside hr{border:0;border-top:1px solid #36515b;margin:24px 0}main{margin-left:250px;padding:30px;max-width:1650px}.hero{padding:30px 32px;border-radius:14px;background:linear-gradient(110deg,#102e3b,#16666b);color:white}.hero h1{font-size:36px;letter-spacing:-1px;margin:8px 0}.hero p{color:#c1dadf;margin:8px 0 0}.tag{float:right;font-size:11px;color:#b9dfd5}.meta{color:#718892;font-size:12px;margin:16px 0}.nav{display:flex;gap:6px;border-bottom:1px solid #d9e4e6;margin-bottom:22px;flex-wrap:wrap}.nav button{border:0;background:transparent;color:#56707b;padding:13px 16px;cursor:pointer;font-weight:600;font-size:13px}.nav button.active{color:#007f80;border-bottom:3px solid #007f80}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.card{background:white;border:1px solid #dfe8eb;border-top:3px solid #008581;padding:18px;border-radius:9px}.card small{color:#607985;font-size:11px;font-weight:600}.card strong{display:block;font-size:34px;color:#102e3b;margin:8px 0}.card span{font-size:11px;color:#7a8e96}.note{background:#e8f2f3;border-left:3px solid #008581;padding:13px 16px;color:#46636d;font-size:13px;line-height:1.6;margin:18px 0}.two{display:grid;grid-template-columns:1.3fr 1fr;gap:24px}h2{font-size:21px;font-weight:600;margin:24px 0 4px}.sub{color:#738994;font-size:12px;margin:0 0 12px}.panel{min-width:0}.chart{height:330px}.tablewrap{overflow:auto;max-height:440px;background:white;border:1px solid #dfe8eb;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th{text-align:left;background:#edf4f5;color:#365b68;position:sticky;top:0}td,th{padding:11px 13px;border-bottom:1px solid #edf1f3}tr:nth-child(even){background:#f8fafb}.controls{display:flex;gap:16px;margin:15px 0}.controls>div{flex:1}.pill{display:inline-block;background:#e9f3f0;color:#26776a;padding:3px 7px;border-radius:5px}.footer{font-size:11px;color:#81959e;margin-top:24px;line-height:1.7}.download{border:1px solid #bed4d9;border-radius:6px;color:#007f80;background:white;padding:9px 13px;cursor:pointer;margin-top:12px}.empty{padding:40px;text-align:center;color:#70858d}.badge{font-size:12px;background:#e6f0ef;padding:6px 10px;border-radius:20px;color:#31716b}@media(max-width:1050px){aside{width:215px}main{margin-left:215px;padding:20px}.cards{gap:8px}.card{padding:13px}.card strong{font-size:27px}.two{grid-template-columns:1fr}}@media(max-width:650px){aside{position:static;width:100%}main{margin:0}.cards{grid-template-columns:1fr 1fr}.tag{float:none;display:block}.controls{flex-direction:column}}.heat-scroll{max-height:650px;overflow:auto;position:relative;border:1px solid #dfe8eb;border-radius:8px;background:white}.heat-table{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;table-layout:fixed}.heat-table th,.heat-table td{min-width:94px;text-align:center;padding:10px 12px;border-right:1px solid #fff;border-bottom:1px solid #fff}.heat-table thead th{position:sticky;top:0;z-index:3;background:#edf4f5}.heat-table tbody th{position:sticky;left:0;z-index:2;min-width:190px;text-align:left;background:#edf4f5}.heat-table thead th:first-child{left:0;z-index:4;min-width:190px;text-align:left}.heat-table td{font-variant-numeric:tabular-nums}.section-title{font-size:25px;font-weight:650;letter-spacing:-.35px;color:#183846;margin:30px 0 8px}.section-title.section-divider{border-top:1px solid #cfdde1;padding-top:28px;margin-top:36px}</style>
 <script>/* PLOTLY_BUNDLE */</script></head><body><aside><div class="brand">TECHNOMAR</div><div class="eyebrow" style="margin-top:9px">PERFORMANCE DEPARTMENT</div><hr><b>Explore the history</b><label>Fleet</label><select id="fleet"></select><label>Vessel</label><select id="vessel"></select><label>Dates · UTC</label><input id="from" type="text" value="01/01/2026" placeholder="DD/MM/YYYY" aria-label="Start date DD/MM/YYYY"><input id="to" type="text" value="15/11/2026" placeholder="DD/MM/YYYY" aria-label="End date DD/MM/YYYY" style="margin-top:8px"><label>Deletion status</label><select id="scope"><option value="All historical approvals">All records</option><option value="Without deletion flags">Neither route nor plan marked deleted</option><option value="With deletion flags">Route or plan marked deleted</option></select><hr><p><b>16/11/2026 snapshot</b><br>80 vessels in fleet master<br>10 fleets · 55 vessels with records</p><p>Activity uses approval dates.<br>Coverage uses voyage departure dates.</p><p>Offline browser preview.<br>No login or API calls required.</p></aside><main><div class="hero"><span class="tag">HISTORICAL REVIEW · CSV SNAPSHOT</span><h1>Weather Routing</h1></div><nav class="nav"><button data-view="overview" class="active">Fleet Overview</button><button data-view="history">Route Explorer</button><button data-view="compare">Plan Comparison</button><button data-view="quality">Data Quality</button></nav><div id="content"></div><div class="footer">Source: GTT Marine approved Weather Routing extraction, dated 16/11/2026. Planned estimates are not actual voyage results.<br>This standalone preview uses the bundled data. The Streamlit app adds CSV replacement, fleet-mapping replacement, endpoint maps and the existing API connection test.</div></main>
 <script>
-const RAW=[],ROSTER=[],RULES={},LEGS=null,LOOKUP=null,SNAPSHOT=null;let view='overview',selectedRoute=null;
+const RAW=[],ROSTER=[],RULES={},LEGS=null,REPORTS=null;let view='overview',selectedRoute=null;
 const $=id=>document.getElementById(id),esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(n,d=0)=>n==null?'—':Number(n).toLocaleString('en-GB',{maximumFractionDigits:d,minimumFractionDigits:d}),dt=v=>v?new Date(v).toLocaleString('en-GB',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 function distinct(a,k){return new Set(a.map(r=>r[k])).size}function options(el,vals,first){el.innerHTML=(first?'<option value="">'+first+'</option>':'')+vals.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('')}
 function group(a,k){let g={};a.forEach(r=>(g[r[k]]??=[]).push(r));return g}
@@ -93,16 +93,12 @@ function renderCoverage(approvals) {
  const el=$('coverage');
  const routeRows=[...new Map(approvals.map(r=>[r._route_key,r])).values()];
  const routeCount=status=>routeRows.filter(r=>r['WR Eligibility Status']===status).length;
- const lookupSummary=LOOKUP
-  ? fmt(LOOKUP.pairs)+' directional pairs in the workbook · '+fmt(LOOKUP.unresolved)+' unresolved lookup decisions.'
-  : 'No eligibility workbook has been loaded.';
  let html='<h2 class="section-title">Weather Routing Coverage</h2>';
  if (LEGS===null) {
   html+='<div class="cards">'+card('WR VOYAGE COVERAGE','—','Requires a complete dated voyage-leg export')+
    card('ELIGIBLE LEGS','—','Voyage population unavailable')+
    card('ELIGIBLE WITHOUT AN APPROVED PLAN','—','Voyage population unavailable')+
-   card('ELIGIBLE ROUTE IDs WITH APPROVALS',fmt(routeCount('Eligible')),'Distinct route IDs in the selected approval history')+'</div>'+
-   '<p class="note">The Excel lookup classifies port pairs. The approval history contains only routes with recorded approval events. Add a complete voyage-leg export to calculate coverage and identify eligible legs without an approved plan.</p>';
+   card('ELIGIBLE ROUTE IDs WITH APPROVALS',fmt(routeCount('Eligible')),'Distinct route IDs in the selected approval history')+'</div>';
  } else {
   const from=isoDate($('from').value),to=isoDate($('to').value);
   const legs=LEGS.filter(r=>inFleetScope(r)&&r['Departure (UTC)'].slice(0,10)>=from&&r['Departure (UTC)'].slice(0,10)<=to);
@@ -133,21 +129,7 @@ function renderCoverage(approvals) {
    table(legs.filter(r=>r['WR Eligibility Status']==='Eligible'&&r['WR Coverage Status']==='No approved WR plan'),
     ['Vessel name','IMO','Voyage Leg ID','Departure (UTC)','Departure Port Code','Arrival Port Code'],{'Departure (UTC)':dt})+'</details>';
  }
- if (SNAPSHOT!==null) {
-  const reportRows=SNAPSHOT.filter(inFleetScope);
-  const eligible=reportRows.filter(r=>r['WR Eligibility Status']==='Eligible');
-  const possible=eligible.filter(r=>r['Potential approval match']).length;
-  html+='<h2>Marorka departure reports · workbook snapshot</h2>'+
-   '<p class="sub">Fleet and vessel filters apply. The workbook has no departure timestamps, so date and deletion filters do not apply here.</p>'+
-   '<div class="cards">'+card('DEPARTURE REPORT ROWS',fmt(reportRows.length),'Repeated reports may refer to the same sailing')+
-   card('ELIGIBLE REPORT ROWS',fmt(eligible.length),'Port pair marked eligible in the lookup')+
-   card('ELIGIBILITY NEEDS REVIEW',fmt(reportRows.filter(r=>r['WR Eligibility Status']==='Needs review').length),'Missing or unresolved port pair')+
-   card('POTENTIAL APPROVAL LINKS',fmt(possible),'Unique exact matches by IMO, voyage number and directed port pair')+'</div>'+
-   '<p class="sub" style="margin-top:12px">Potential links need confirmation. Unmatched reports do not establish that no plan was approved.</p>';
- }
- el.innerHTML=html+'<p class="sub" style="margin-top:14px">'+esc(lookupSummary)+' Selected approval history: '+
-  fmt(routeCount('Eligible'))+' eligible, '+fmt(routeCount('Ineligible'))+' ineligible, '+fmt(routeCount('Needs review'))+
-  ' need review (distinct route IDs).</p>';
+ el.innerHTML=html;
 }
 function overview(a){
  const by=new Map(buckets(a,r=>r._vessel_key)),present=new Set(RAW.map(r=>r._vessel_key));
@@ -170,7 +152,39 @@ function compare(a){let selector=choose(a),h=getHistory();$('content').innerHTML
 for(let id of ['before','after'])$(''+id).innerHTML=h.map((r,i)=>'<option value="'+i+'">#'+r['Approval sequence']+' · '+dt(r['Approval timestamp (UTC)'])+'</option>').join('');$('after').value=h.length-1;
 function draw(){let x=h[+$('before').value],y=h[+$('after').value];let rows=['Distance (NM)','Duration (days)','Average speed (kn)','Estimated fuel consumption (MT)','CO2 (MT)','Max wave height (m)','Total cost (USD)'].map(k=>({'Metric':k,'Reference':x[k],'Compared':y[k],'Difference':x[k]!=null&&y[k]!=null?y[k]-x[k]:null,'Difference (%)':x[k]&&y[k]!=null?(y[k]/x[k]-1)*100:null}));$('comparison').innerHTML=table(rows,['Metric','Reference','Compared','Difference','Difference (%)'])+'<p class="sub" style="margin-top:15px">Reference ETD: '+dt(x['ETD (UTC)'])+' · Compared ETD: '+dt(y['ETD (UTC)'])+'<br>Reference ETA: '+dt(x['ETA (UTC)'])+' · Compared ETA: '+dt(y['ETA (UTC)'])+'</p>'}draw();$('before').onchange=draw;$('after').onchange=draw;$('route').onchange=()=>{selectedRoute=$('route').value;compare(a)}}
 function quality(a){let rows=Object.entries(RULES).map(([key,label])=>({'Check':label,'Records':a.filter(r=>r[key]).length})),flags=a.filter(r=>Object.keys(RULES).some(k=>r[k]));let review=flags.map(r=>({'Vessel':r['Vessel name'],'Route':r['Route name'],'Approved':dt(r['Approval timestamp (UTC)']),'Review notes':Object.entries(RULES).filter(([key])=>r[key]).map(([,v])=>v).join('; ')}));$('content').innerHTML='<h2>Data Quality</h2><p class="sub">Review source values without silently removing historical records.</p><div class="cards">'+card('RECORDS TO REVIEW',flags.length,'Records with at least one flag')+card('REAPPROVAL EVENTS',a.filter(r=>r['Reapproval event']).length,'Retained as approval history')+card('DELETION FLAGS',a.filter(r=>r._deleted).length,'Route or plan marked deleted')+card('WRAPPED CSV RECORDS','167','Safely decoded · entire extraction')+'</div><h2>Validation checks</h2><p class="sub">Checks may overlap. The USD 10 million cost threshold is a review aid, not proof of an error.</p>'+table(rows,['Check','Records'])+'<h2>Records to review</h2>'+table(review,['Vessel','Route','Approved','Review notes'])+'<div class="note"><b>Coverage data:</b> Coverage uses a separate dated leg ledger and verified approval links. Missing or conflicting port pairs stay under Needs review.</div>'}
+function renderMatchReview() {
+ if (REPORTS===null) return;
+ const from=isoDate($('from').value),to=isoDate($('to').value);
+ const scoped=REPORTS.filter(inFleetScope);
+ const reportDate=r=>(r['End Date & Time GMT']||r['Start Date & Time GMT'])?.slice(0,10);
+ const dated=scoped.filter(r=>{const day=reportDate(r);return day&&day>=from&&day<=to});
+ const undated=scoped.filter(r=>!reportDate(r));
+ const rows=[...dated,...undated];
+ const matchStatus='WR Match Status';
+ const candidates=rows.filter(r=>r['Candidate Route GUID']);
+ const summaries=buckets(rows,r=>r[matchStatus]).map(([status,items])=>({
+  'Match status':status,'Report rows':items.length,
+  'Eligible report rows':items.filter(r=>r['WR Eligibility Status']==='Eligible').length
+ }));
+ const columns=['Vessel name','IMO','ReportId','Voyage number','Departure Port Code','Arrival Port Code',
+  'Start Date & Time GMT','End Date & Time GMT','WR Eligibility Status',matchStatus,
+  'Candidate Route GUID','Candidate ETD (UTC)'];
+ const dates={'Start Date & Time GMT':dt,'End Date & Time GMT':dt,'Candidate ETD (UTC)':dt};
+ $('content').insertAdjacentHTML('beforeend','<h2>Marorka approval match review</h2>'+
+  '<p class="sub">Reports are filtered by GMT end date, or start date when the end is missing. '+fmt(undated.length)+
+  ' undated rows are shown separately below. The deletion filter applies to approval activity.</p>'+
+  '<p class="sub">Candidates require the same IMO and directional port codes, and a GTT planned ETD within 24 hours of the report end. '+
+  'Voyage numbers must agree when both are available. Confirm the sailing before using a candidate for voyage coverage.</p>'+
+  table(summaries,['Match status','Report rows','Eligible report rows'])+
+  '<details style="margin-top:16px"><summary>Candidate links ('+fmt(candidates.length)+')</summary>'+
+  table(candidates,columns,dates)+'</details>'+
+  '<details style="margin-top:16px"><summary>Dated reports needing review ('+
+  fmt(dated.filter(r=>!r['Candidate Route GUID']).length)+')</summary>'+
+  table(dated.filter(r=>!r['Candidate Route GUID']),columns,dates)+'</details>'+
+  '<details style="margin-top:16px"><summary>Undated reports ('+fmt(undated.length)+')</summary>'+
+  table(undated,columns,dates)+'</details>');
+}
 function download(a){let cols=Object.keys(a[0]).filter(k=>!k.startsWith('_'));let quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';let csv='\ufeff'+[cols.map(quote).join(','),...a.map(r=>cols.map(c=>quote(typeof r[c]==='string'&&/^[=+@-]/.test(r[c])?"'"+r[c]:r[c])).join(','))].join('\r\n');let u=URL.createObjectURL(new Blob([csv],{type:'text/csv'})),link=document.createElement('a');link.href=u;link.download='wr_selected_approvals.csv';link.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function render(){if(!isoDate($('from').value)||!isoDate($('to').value)||isoDate($('from').value)>isoDate($('to').value)){$('content').innerHTML='<div class="empty">Enter valid start and end dates as DD/MM/YYYY, with the start before the end.</div>';return}let a=data();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(!a.length&&['history','compare'].includes(view)){$('content').innerHTML='<div class="empty">No approval records match these filters. Widen the date range or change the vessel/history selection.</div>';return}({overview,history,compare,quality}[view])(a)}
+function render(){if(!isoDate($('from').value)||!isoDate($('to').value)||isoDate($('from').value)>isoDate($('to').value)){$('content').innerHTML='<div class="empty">Enter valid start and end dates as DD/MM/YYYY, with the start before the end.</div>';return}let a=data();document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(!a.length&&['history','compare'].includes(view)){$('content').innerHTML='<div class="empty">No approval records match these filters. Widen the date range or change the vessel/history selection.</div>';return}({overview,history,compare,quality}[view])(a);if(view==='quality')renderMatchReview()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{view=b.dataset.view;render()});$('fleet').onchange=updateVessels;$('vessel').onchange=()=>{selectedRoute=null;render()};for(let id of ['from','to','scope'])$(id).onchange=()=>{selectedRoute=null;render()};updateVessels();
 </script></body></html>

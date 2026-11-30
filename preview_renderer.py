@@ -14,7 +14,7 @@ def _html_template():
     return html.replace("/* PLOTLY_BUNDLE */", plotly)
 
 
-def compose_dashboard(full, audit, master, legs=None, decisions=None, snapshot=None):
+def compose_dashboard(full, audit, master, legs=None, reports=None):
     import pandas as pd
     from routing_data import QUALITY_RULES
 
@@ -34,16 +34,13 @@ def compose_dashboard(full, audit, master, legs=None, decisions=None, snapshot=N
 
     full = prepare_display(full)
     legs = prepare_display(legs)
-    snapshot = prepare_display(snapshot)
+    reports = prepare_display(reports)
     if legs is not None:
         # Prefer the approval-export display name for out-of-master vessels seen in both sources.
         observed_names = full.drop_duplicates('_vessel_key').set_index('_vessel_key')['Vessel name']
         legs['Vessel name'] = legs['_vessel_key'].map(observed_names).fillna(legs['Vessel name'])
-    observed = [f[roster.columns] for f in (full, legs, snapshot) if f is not None]
+    observed = [f[roster.columns] for f in (full, legs, reports) if f is not None]
     roster = pd.concat([roster, *observed], ignore_index=True).drop_duplicates('_vessel_key')
-    lookup = None if decisions is None else {
-        'pairs': len(decisions), 'unresolved': sum(v is None for v in decisions.values()),
-    }
     html=_html_template()
     marker='const RAW='
     start=html.index(marker)
@@ -53,8 +50,7 @@ def compose_dashboard(full, audit, master, legs=None, decisions=None, snapshot=N
     replacement = ('const RAW=' + serialise(full) + ',ROSTER=' + serialise(roster)
                    + ',RULES=' + json.dumps(QUALITY_RULES)
                    + ',LEGS=' + ('null' if legs is None else serialise(legs))
-                   + ',LOOKUP=' + json.dumps(lookup)
-                   + ',SNAPSHOT=' + ('null' if snapshot is None else serialise(snapshot)))
+                   + ',REPORTS=' + ('null' if reports is None else serialise(reports)))
     html=html[:start]+replacement+html[end:]
     count=full['_vessel_key'].nunique()
     master_count=len(master)
@@ -77,8 +73,8 @@ def compose_dashboard(full, audit, master, legs=None, decisions=None, snapshot=N
     return html
 
 
-def render_html_dashboard(full, audit, master, legs=None, decisions=None, snapshot=None):
+def render_html_dashboard(full, audit, master, legs=None, reports=None):
     import streamlit.components.v1 as components
 
-    components.html(compose_dashboard(full, audit, master, legs, decisions, snapshot),
+    components.html(compose_dashboard(full, audit, master, legs, reports),
                     height=900, scrolling=True)

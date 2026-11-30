@@ -378,42 +378,98 @@ def prepare_voyage_legs(payload, master, approvals, decisions):
     legs['WR Coverage Status'] = statuses
     return legs
 
+REPORT_START = 'Start Date & Time GMT'
+REPORT_END = 'End Date & Time GMT'
+REPORT_FIELDS = ['ReportId', 'IMO', 'Vessel Name', 'Departure Port', 'Arrival Port',
+                 'Voyage Number', REPORT_START, REPORT_END]
+REVIEW_WINDOW = pd.Timedelta(hours=24)
 
-def prepare_voyage_snapshot(payload, master, approvals, decisions):
-    """Classify undated departure reports without claiming a voyage-level denominator."""
+
+def prepare_departure_reports(payload, master, approvals, decisions):
+    """Match dated Marorka reports to candidate GTT routes for manual review."""
     if payload is None:
         return None
-    cols = ['Vessel Name', 'Departure Port', 'Arrival Port', 'Voyage Number']
     try:
         source = pd.read_excel(io.BytesIO(payload), sheet_name='Routes',
-                               dtype=str, engine='openpyxl').fillna('')
+                               dtype=str, keep_default_na=False, engine='openpyxl')
     except (ValueError, OSError) as exc:
         raise ValueError(f'Cannot read voyage_legs.xlsx: {exc}') from exc
-    if missing := set(cols) - set(source):
-        raise ValueError('voyage_legs.xlsx Routes sheet is missing: ' + ', '.join(sorted(missing)))
-    rows = source[cols].apply(lambda c: c.str.strip())
+    source.columns = source.columns.str.strip()
+    if not set(REPORT_FIELDS).issubset(source):
+        return None  # The old six-column workbook has no dated matching evidence.
+    rows = (source[REPORT_FIELDS].apply(lambda col: col.str.strip())
+            .rename(columns={'Vessel Name': 'Vessel name', 'Departure Port': PORT_COLUMNS[0],
+                             'Arrival Port': PORT_COLUMNS[1], 'Voyage Number': 'Voyage number'}))
     rows = rows.loc[rows.ne('').any(axis=1)].copy()
-    rows.columns = ['Vessel name', *PORT_COLUMNS, 'Voyage number']
-    name_key = lambda s: s.str.casefold().str.replace(r'[^a-z0-9]+', '', regex=True)
-    names = master.loc[master['_name_key'].ne('') & ~master['_name_key'].duplicated(keep=False)].set_index('_name_key')
-    keys = name_key(rows['Vessel name'])
-    rows['IMO'] = keys.map(names['IMO']).fillna('')
-    rows['_master_key'] = keys.map(names['_master_key'])
-    rows['Fleet'] = keys.map(names['Fleet']).fillna('Unmapped')
+    for col in ['IMO', 'ReportId']:
+        rows[col] = rows[col].str.replace(r'\.0$', '', regex=True)
     for col in [*PORT_COLUMNS, 'Voyage number']:
         rows[col] = rows[col].str.upper()
+    for col in (REPORT_START, REPORT_END):
+        values = rows[col]
+        iso = values.str.match(r'^\d{4}-\d{2}-\d{2}(?:[T ].*)?$')
+        parsed_iso = pd.to_datetime(values.where(iso), errors='coerce', utc=True, format='mixed')
+        parsed_other = pd.to_datetime(values.where(~iso), errors='coerce', utc=True,
+                                      format='mixed', dayfirst=True)
+        rows[col] = parsed_iso.fillna(parsed_other)
+
+    start, end = rows[REPORT_START], rows[REPORT_END]
+    rows['Report time issue'] = (start.isna() | end.isna() | end.lt(start))
+    rows = rows.drop_duplicates().reset_index(drop=True)
+    valid_imo = rows['IMO'].str.fullmatch(r'\d{7}')
+    valid_ports = rows[PORT_COLUMNS[0]].str.fullmatch(PORT_CODE) & rows[PORT_COLUMNS[1]].str.fullmatch(PORT_CODE)
+    duplicate_id = (valid_imo & rows['ReportId'].ne('')
+                    & rows.duplicated(['IMO', 'ReportId'], keep=False))
     rows['WR Eligibility Status'] = [eligibility_label(decisions.get(pair))
         for pair in rows[PORT_COLUMNS].itertuples(index=False, name=None)]
 
-    join_cols = ['IMO', 'Voyage number', *PORT_COLUMNS]
-    routes = approvals.loc[approvals['Approval timestamp (UTC)'].notna(),
-                           [*join_cols, '_route_key']].copy()
-    for col in join_cols:
-        routes[col] = routes[col].fillna('').str.strip().str.upper()
-    routes = routes.loc[routes[join_cols].ne('').all(axis=1)].drop_duplicates()
-    routes = routes.loc[~routes.duplicated(join_cols, keep=False)]
-    unique_reports = rows[join_cols].ne('').all(axis=1) & ~rows.duplicated(join_cols, keep=False)
-    matches = rows.loc[unique_reports, join_cols].reset_index().merge(
-        routes, on=join_cols, how='inner', validate='one_to_one')
-    rows['Potential approval match'] = rows.index.isin(matches['index'])
-    return rows
+    rows['WR Match Status'] = 'Needs review · no timed GTT match'
+    rows.loc[~valid_ports, 'WR Match Status'] = 'Needs review · missing or invalid port codes'
+    rows.loc[rows['Report time issue'], 'WR Match Status'] = 'Needs review · missing or inconsistent GMT times'
+    rows.loc[~valid_imo | rows['ReportId'].eq(''), 'WR Match Status'] = 'Needs review · missing vessel IMO or report ID'
+    rows.loc[duplicate_id, 'WR Match Status'] = 'Needs review · conflicting rows for report ID'
+    rows['Candidate Route GUID'] = ''
+    rows['Candidate ETD (UTC)'] = pd.Series(pd.NaT, index=rows.index, dtype='datetime64[ns, UTC]')
+
+    matchable = valid_imo & valid_ports & rows['ReportId'].ne('') & ~duplicate_id & ~rows['Report time issue']
+    key = ['IMO', *PORT_COLUMNS]
+    columns = [*key, 'Voyage number', 'Route GUID', 'ETD (UTC)']
+    gtt = approvals.loc[approvals['Approval timestamp (UTC)'].notna()
+                        & approvals['ETD (UTC)'].notna(), columns].copy()
+    for col in [*key, 'Voyage number', 'Route GUID']:
+        gtt[col] = gtt[col].fillna('').str.strip().str.upper()
+    gtt = gtt.loc[gtt[[*key, 'Route GUID']].ne('').all(axis=1)].drop_duplicates()
+    gtt_groups = dict(tuple(gtt.groupby(key, sort=False)))
+    candidates = {}
+    report_count_by_route = {}
+    for idx, report in rows.loc[matchable].iterrows():
+        plans = gtt_groups.get(tuple(report[c] for c in key))
+        if plans is None:
+            continue
+        gaps = (plans['ETD (UTC)'] - report[REPORT_END]).abs()
+        nearby = plans.loc[gaps.le(REVIEW_WINDOW)]
+        # Keep blank voyage numbers as weaker evidence. Reject conflicting known numbers.
+        voyage = report['Voyage number']
+        if voyage:
+            nearby = nearby.loc[nearby['Voyage number'].isin(['', voyage])]
+        if nearby.empty:
+            continue
+        closest = (nearby.assign(_gap=gaps.loc[nearby.index])
+                   .sort_values(['_gap', 'ETD (UTC)', 'Voyage number'], kind='stable')
+                   .drop_duplicates('Route GUID'))
+        candidates[idx] = closest
+        for guid in closest['Route GUID']:
+            route = (report['IMO'], guid)
+            report_count_by_route[route] = report_count_by_route.get(route, 0) + 1
+
+    for idx, plans in candidates.items():
+        plan = plans.iloc[0]
+        if len(plans) != 1 or report_count_by_route[(rows.at[idx, 'IMO'], plan['Route GUID'])] != 1:
+            rows.at[idx, 'WR Match Status'] = 'Needs review · ambiguous route or repeat report'
+            continue
+        rows.at[idx, 'Candidate Route GUID'] = plan['Route GUID'].lower()
+        rows.at[idx, 'Candidate ETD (UTC)'] = plan['ETD (UTC)']
+        rows.at[idx, 'WR Match Status'] = ('Candidate · voyage number agrees'
+            if rows.at[idx, 'Voyage number'] and plan['Voyage number'] else 'Candidate · voyage number missing')
+
+    return attach_fleets(rows, master)

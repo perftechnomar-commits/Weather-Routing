@@ -238,3 +238,142 @@ def parse_exports(exports):
     df, audit = parse_extraction(buffer.getvalue().encode('utf-8'), max(name for name, _ in exports))
     audit['wrapped_records'] = wrapped
     return df, audit
+
+
+PORT_CODE = re.compile(r'[A-Z]{2}[A-Z0-9]{3}')
+PORT_COLUMNS = ['Departure Port Code', 'Arrival Port Code']
+ELIGIBILITY = 'WR Eligible'
+REVIEW = 'Needs review'
+
+
+def clean_text(value):
+    return '' if pd.isna(value) else str(value).strip()
+
+
+def parse_route_eligibility(payload: bytes) -> dict[tuple[str, str], int | None]:
+    """Read either the maintained lookup sheet or the supplied Query1 workbook."""
+    decisions = {}
+    try:
+        with pd.ExcelFile(io.BytesIO(payload), engine='openpyxl') as book:
+            sheet = 'Route Eligibility' if 'Route Eligibility' in book.sheet_names else 'Query1'
+            if sheet not in book.sheet_names:
+                raise ValueError('Expected an Excel sheet named Route Eligibility or Query1.')
+            rows = book.parse(sheet, dtype=object)
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ValueError(f'Cannot read route eligibility workbook: {exc}') from exc
+    rows.columns = rows.columns.str.strip()
+    required = {*PORT_COLUMNS, ELIGIBILITY}
+    if not required.issubset(rows):
+        raise ValueError('Route eligibility workbook requires: ' + ', '.join(sorted(required)))
+    for index, row in rows.iterrows():
+        pair = tuple(clean_text(row[c]).upper() for c in PORT_COLUMNS)
+        flag = clean_text(row[ELIGIBILITY])
+        status = clean_text(row.get('WR Eligibility Status')).casefold()
+        if not flag and not all(pair):
+            continue  # Ignore trailing notes and empty rows without an eligibility decision.
+        if not all(PORT_CODE.fullmatch(code) for code in pair):
+            raise ValueError(f'Route eligibility row {index + 2}: invalid departure or arrival code.')
+        if flag not in ('', '0', '1', '0.0', '1.0'):
+            raise ValueError(f'Route eligibility row {index + 2}: expected 0, 1 or blank.')
+        decision = int(float(flag)) if flag and status != REVIEW.casefold() else None
+        if status in ('eligible', 'ineligible') and decision != int(status == 'eligible'):
+            raise ValueError(f'Route eligibility row {index + 2}: binary flag and status disagree.')
+        # Repeated report rows may share a route. Conflicting explicit decisions remain unresolved.
+        if decision is not None:
+            decisions.setdefault(pair, set()).add(decision)
+        else:
+            decisions.setdefault(pair, set())
+    if not decisions:
+        raise ValueError('The route eligibility workbook has no valid directional port pairs.')
+    return {pair: next(iter(flags)) if len(flags) == 1 else None
+            for pair, flags in decisions.items()}
+
+
+def eligibility_label(decision):
+    return REVIEW if pd.isna(decision) else 'Eligible' if decision == 1 else 'Ineligible'
+
+
+def approval_port_pair(row):
+    """Use explicit endpoint codes or a route name made up of two complete codes."""
+    named = re.fullmatch(r'([A-Z]{2}[A-Z0-9]{3})\s*(?:TO\s+|[-–→]\s*|\s+)?([A-Z]{2}[A-Z0-9]{3})',
+                         clean_text(row['Route name']).upper())
+    pair = []
+    for pos, (column, field) in enumerate(zip(PORT_COLUMNS, ('Departure', 'Destination'))):
+        explicit = clean_text(row.get(column)).upper()
+        endpoint = re.match(r'^([A-Z]{2}[A-Z0-9]{3})\s+-\s+', clean_text(row[field]).upper())
+        candidates = {code for code in (explicit, endpoint[1] if endpoint else '',
+                                        named[pos + 1] if named else '')
+                      if PORT_CODE.fullmatch(code)}
+        pair.append(next(iter(candidates)) if len(candidates) == 1 else '')
+    return tuple(pair)
+
+
+def classify_approvals(frame, decisions):
+    """Assign one consistent eligibility per vessel/Route GUID across its history."""
+    out = frame.copy()
+    pairs_by_route = {}
+    for key, row in zip(out['_route_key'], out.to_dict('records')):
+        pair = approval_port_pair(row)
+        if all(pair):
+            pairs_by_route.setdefault(key, set()).add(pair)
+    resolved = {key: next(iter(pairs)) for key, pairs in pairs_by_route.items() if len(pairs) == 1}
+    pairs = [resolved.get(key, ('', '')) for key in out['_route_key']]
+    for pos, col in enumerate(PORT_COLUMNS):
+        out[col] = [pair[pos] or None for pair in pairs]
+    out[ELIGIBILITY] = pd.array([decisions.get(pair) for pair in pairs], dtype='Int64')
+    out['WR Eligibility Status'] = out[ELIGIBILITY].map(eligibility_label)
+    return out
+
+
+LEG_FIELDS = ['IMO', 'Voyage Leg ID', 'Departure (UTC)', *PORT_COLUMNS, 'Route GUID', 'WR Link Status']
+
+
+def prepare_voyage_legs(payload, master, approvals, decisions):
+    """Classify an independent, complete leg ledger and validate its approval links."""
+    if payload is None:
+        return None
+    legs = pd.read_csv(io.BytesIO(payload), dtype=str, encoding='utf-8-sig').fillna('')
+    legs.columns = legs.columns.str.strip()
+    missing = set(LEG_FIELDS) - set(legs)
+    if missing:
+        raise ValueError('voyage_legs.csv is missing: ' + ', '.join(sorted(missing)))
+    legs = legs[LEG_FIELDS + [c for c in ('Vessel name', 'Voyage number') if c in legs]].copy()
+    legs = legs.apply(lambda column: column.str.strip())
+    legs['IMO'] = legs['IMO'].str.replace(r'\.0$', '', regex=True)
+    departures = pd.to_datetime(legs['Departure (UTC)'], errors='coerce', utc=True, format='mixed')
+    if not legs['IMO'].str.fullmatch(r'\d{7}').all() or legs['Voyage Leg ID'].eq('').any() or departures.isna().any():
+        raise ValueError('voyage_legs.csv requires a valid IMO, leg ID and UTC departure on every row.')
+    if legs.duplicated(['IMO', 'Voyage Leg ID']).any():
+        raise ValueError('voyage_legs.csv must have only one row per IMO and Voyage Leg ID.')
+    legs['Departure (UTC)'] = departures
+    legs['Route GUID'] = legs['Route GUID'].str.lower()
+    for col in PORT_COLUMNS:
+        legs[col] = legs[col].str.upper()
+    if 'Vessel name' not in legs:
+        legs['Vessel name'] = legs['IMO']
+    legs['Vessel name'] = legs['Vessel name'].replace('', pd.NA).fillna(legs['IMO'])
+    legs = attach_fleets(legs, master)
+    canonical_names = master.set_index('_master_key')['ShipName'].replace('', pd.NA)
+    legs['Vessel name'] = legs['_master_key'].map(canonical_names).fillna(legs['Vessel name'])
+    legs[ELIGIBILITY] = pd.array([decisions.get(pair) for pair in
+                                 legs[PORT_COLUMNS].itertuples(index=False, name=None)], dtype='Int64')
+    legs['WR Eligibility Status'] = legs[ELIGIBILITY].map(eligibility_label)
+    approved_routes = approvals.loc[approvals['Approval timestamp (UTC)'].notna()
+                                    & approvals['IMO'].notna()].drop_duplicates('_route_key').set_index('_route_key')
+    links = legs['IMO'] + ':' + legs['Route GUID']
+    reused = legs['Route GUID'].ne('') & links.duplicated(keep=False)
+    statuses = []
+    for (_, row), link, repeated in zip(legs.iterrows(), links, reused):
+        guid = row['Route GUID']
+        disposition = row['WR Link Status'].casefold()
+        status = 'Approval link needs review'
+        if guid and not repeated and link in approved_routes.index and disposition in ('', 'linked'):
+            approved = approved_routes.loc[link]
+            # An independently verified GUID may exist even when the approval export lacks port codes.
+            if all(pd.isna(approved[c]) or approved[c] == row[c] for c in PORT_COLUMNS):
+                status = 'Approved WR plan recorded'
+        elif not guid and disposition == 'no approved wr plan':
+            status = 'No approved WR plan'
+        statuses.append(status)
+    legs['WR Coverage Status'] = statuses
+    return legs

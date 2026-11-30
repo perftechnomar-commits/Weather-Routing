@@ -5,7 +5,8 @@ from pathlib import Path
 import streamlit as st
 import hmac
 from routing_data import (EXPORT_PATTERN, parse_exports, parse_fleet_master, attach_fleets,
-                          parse_route_eligibility, classify_approvals, prepare_voyage_legs)
+                          parse_route_eligibility, classify_approvals, prepare_voyage_legs,
+                          prepare_voyage_snapshot)
 from preview_renderer import render_html_dashboard
 
 APP_DIR = Path(__file__).resolve().parent
@@ -50,13 +51,14 @@ def require_login():
 
 
 @st.cache_data(show_spinner=False)
-def load_dashboard(exports, fleet, eligibility, voyage_legs):
+def load_dashboard(exports, fleet, eligibility, voyage_legs, voyage_snapshot):
     full,audit=parse_exports(exports)
     master=parse_fleet_master(fleet)
     decisions = parse_route_eligibility(eligibility)
     full = classify_approvals(attach_fleets(full, master), decisions)
     legs = prepare_voyage_legs(voyage_legs, master, full, decisions)
-    return full, audit, master, legs, decisions
+    snapshot = prepare_voyage_snapshot(voyage_snapshot, master, full, decisions)
+    return full, audit, master, legs, decisions, snapshot
 
 
 def main():
@@ -83,16 +85,18 @@ def main():
         if not workbook.is_file():
             workbook = APP_DIR / 'route eligibility map.xlsx'
         leg_file = APP_DIR / 'voyage_legs.csv'
-        full, audit, master, legs, decisions = load_dashboard(
+        leg_workbook = APP_DIR / 'voyage_legs.xlsx'
+        full, audit, master, legs, decisions, snapshot = load_dashboard(
             exports, (APP_DIR / 'Fleet.csv').read_bytes(), workbook.read_bytes(),
             leg_file.read_bytes() if leg_file.is_file() else None,
+            leg_workbook.read_bytes() if leg_workbook.is_file() else None,
         )
         if full['Approval timestamp (UTC)'].notna().sum()==0:
             raise ValueError('No valid approval timestamps are available in the extraction.')
     except (OSError,ValueError,UnicodeError) as exc:
         st.error('Unable to load dashboard data: '+str(exc))
         return
-    render_html_dashboard(full, audit, master, legs, decisions)
+    render_html_dashboard(full, audit, master, legs, decisions, snapshot)
 
 
 if __name__=='__main__':

@@ -259,11 +259,15 @@ def clean_text(value):
     return '' if pd.isna(value) else str(value).strip()
 
 
+def canonical_port_pair(pair):
+    return tuple(PORT_CODE_ALIASES.get(code, code) for code in pair)
+
+
 def parse_route_eligibility(payload: bytes) -> dict[tuple[str, str], int | None]:
     return parse_route_reference(payload)[0]
 
 
-def parse_route_reference(payload: bytes):
+def parse_route_reference(payload: bytes, *, normalize_codes=True):
     """Read route eligibility and exact port-name lookup from the same workbook."""
     decisions = {}
     port_names = {}
@@ -281,8 +285,9 @@ def parse_route_reference(payload: bytes):
         raise ValueError('Route eligibility workbook requires: ' + ', '.join(sorted(required)))
     for index, row in rows.iterrows():
         raw_pair = tuple(clean_text(row[c]).upper() for c in PORT_COLUMNS)
-        pair = tuple(PORT_CODE_ALIASES.get(code, code) for code in raw_pair)
-        for raw_code, code, col in zip(raw_pair, pair, ('Departure Port Name', 'Arrival Port Name')):
+        canonical_pair = canonical_port_pair(raw_pair)
+        pair = canonical_pair if normalize_codes else raw_pair
+        for raw_code, code, col in zip(raw_pair, canonical_pair, ('Departure Port Name', 'Arrival Port Name')):
             name = clean_text(row.get(col))
             if PORT_CODE.fullmatch(code) and name:
                 for label in [name, re.sub(r',\s*'+re.escape(raw_code)+r'\s*$', '', name, flags=re.I)]:
@@ -386,7 +391,7 @@ def prepare_voyage_legs(payload, master, approvals, decisions):
     legs['Departure (UTC)'] = departures
     legs['Route GUID'] = legs['Route GUID'].str.lower()
     for col in PORT_COLUMNS:
-        legs[col] = legs[col].str.upper().replace(PORT_CODE_ALIASES)
+        legs[col] = legs[col].str.upper()
     if 'Vessel name' not in legs:
         legs['Vessel name'] = legs['IMO']
     legs['Vessel name'] = legs['Vessel name'].replace('', pd.NA).fillna(legs['IMO'])
@@ -408,7 +413,8 @@ def prepare_voyage_legs(payload, master, approvals, decisions):
         if guid and not repeated and link in approved_routes.index and disposition in ('', 'linked'):
             approved = approved_routes.loc[link]
             # An independently verified GUID may exist even when the approval export lacks port codes.
-            if all(pd.isna(approved[c]) or approved[c] == row[c] for c in PORT_COLUMNS):
+            if all(pd.isna(approved[c]) or approved[c] == code
+                   for c, code in zip(PORT_COLUMNS, canonical_port_pair(row[PORT_COLUMNS]))):
                 status = 'Approved WR plan recorded'
         elif not guid and disposition == 'no approved wr plan':
             status = 'No approved WR plan'
@@ -421,6 +427,15 @@ REPORT_END = 'End Date & Time GMT'
 REPORT_FIELDS = ['ReportId', 'IMO', 'Vessel Name', 'Departure Port', 'Arrival Port',
                  'Voyage Number', REPORT_START, REPORT_END]
 REVIEW_WINDOW = pd.Timedelta(hours=24)
+
+
+def voyage_numbers_agree(first, second):
+    # A turnaround report may list both the inbound and outbound voyage.
+    first_tokens = re.split(r'\s*[-–]\s*', first)
+    second_tokens = re.split(r'\s*[-–]\s*', second)
+    return (first_tokens == second_tokens
+            or (len(first_tokens) == 1 and first in second_tokens)
+            or (len(second_tokens) == 1 and second in first_tokens))
 
 
 def prepare_departure_reports(payload, master, approvals, decisions):
@@ -442,7 +457,7 @@ def prepare_departure_reports(payload, master, approvals, decisions):
     for col in ['IMO', 'ReportId']:
         rows[col] = rows[col].str.replace(r'\.0$', '', regex=True)
     for col in PORT_COLUMNS:
-        rows[col] = rows[col].str.upper().replace(PORT_CODE_ALIASES)
+        rows[col] = rows[col].str.upper()
     rows['Voyage number'] = rows['Voyage number'].str.upper()
     for col in (REPORT_START, REPORT_END):
         values = rows[col]
@@ -482,7 +497,7 @@ def prepare_departure_reports(payload, master, approvals, decisions):
     candidates = {}
     report_count_by_route = {}
     for idx, report in rows.loc[matchable].iterrows():
-        plans = gtt_groups.get(tuple(report[c] for c in key))
+        plans = gtt_groups.get((report['IMO'], *canonical_port_pair(report[PORT_COLUMNS])))
         if plans is None:
             continue
         gaps = (plans['ETD (UTC)'] - report[REPORT_END]).abs()
@@ -490,7 +505,8 @@ def prepare_departure_reports(payload, master, approvals, decisions):
         # Keep blank voyage numbers as weaker evidence. Reject conflicting known numbers.
         voyage = report['Voyage number']
         if voyage:
-            nearby = nearby.loc[nearby['Voyage number'].isin(['', voyage])]
+            nearby = nearby.loc[nearby['Voyage number'].map(
+                lambda value: not value or voyage_numbers_agree(voyage, value))]
         if nearby.empty:
             continue
         closest = (nearby.assign(_gap=gaps.loc[nearby.index])

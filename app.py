@@ -2,6 +2,7 @@
 Run with: streamlit run app.py
 """
 from pathlib import Path
+import hashlib
 import streamlit as st
 import hmac
 from routing_data import (EXPORT_PATTERN, parse_exports, parse_fleet_master, attach_fleets,
@@ -51,13 +52,14 @@ def require_login():
 
 
 @st.cache_data(show_spinner=False)
-def load_dashboard(exports, fleet, eligibility, voyage_legs, departure_workbook):
+def load_dashboard(exports, fleet, eligibility, voyage_legs, departure_workbook, routing_revision):
     full,audit=parse_exports(exports)
     master=parse_fleet_master(fleet)
     decisions, port_names = parse_route_reference(eligibility)
     full = classify_approvals(attach_fleets(full, master), decisions, port_names)
-    legs = prepare_voyage_legs(voyage_legs, master, full, decisions)
-    reports = prepare_departure_reports(departure_workbook, master, full, decisions)
+    voyage_decisions, _ = parse_route_reference(eligibility, normalize_codes=False)
+    legs = prepare_voyage_legs(voyage_legs, master, full, voyage_decisions)
+    reports = prepare_departure_reports(departure_workbook, master, full, voyage_decisions)
     return full, audit, master, legs, reports
 
 
@@ -90,6 +92,7 @@ def main():
             exports, (APP_DIR / 'Fleet.csv').read_bytes(), workbook.read_bytes(),
             leg_file.read_bytes() if leg_file.is_file() else None,
             leg_workbook.read_bytes() if leg_workbook.is_file() else None,
+            hashlib.sha256((APP_DIR / "routing_data.py").read_bytes()).hexdigest(),
         )
         if full['Approval timestamp (UTC)'].notna().sum()==0:
             raise ValueError('No valid approval timestamps are available in the extraction.')

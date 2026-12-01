@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 import hmac
 from routing_data import (EXPORT_PATTERN, parse_exports, parse_fleet_master, attach_fleets,
-                          parse_route_eligibility, classify_approvals, prepare_voyage_legs,
+                          parse_route_reference, classify_approvals, prepare_voyage_legs,
                           prepare_departure_reports)
 from preview_renderer import render_html_dashboard
 
@@ -54,8 +54,8 @@ def require_login():
 def load_dashboard(exports, fleet, eligibility, voyage_legs, departure_workbook):
     full,audit=parse_exports(exports)
     master=parse_fleet_master(fleet)
-    decisions = parse_route_eligibility(eligibility)
-    full = classify_approvals(attach_fleets(full, master), decisions)
+    decisions, port_names = parse_route_reference(eligibility)
+    full = classify_approvals(attach_fleets(full, master), decisions, port_names)
     legs = prepare_voyage_legs(voyage_legs, master, full, decisions)
     reports = prepare_departure_reports(departure_workbook, master, full, decisions)
     return full, audit, master, legs, reports

@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import unicodedata
 from datetime import date
 import pandas as pd
 
@@ -251,8 +252,13 @@ def clean_text(value):
 
 
 def parse_route_eligibility(payload: bytes) -> dict[tuple[str, str], int | None]:
-    """Read either the maintained lookup sheet or the supplied Query1 workbook."""
+    return parse_route_reference(payload)[0]
+
+
+def parse_route_reference(payload: bytes):
+    """Read route eligibility and exact port-name lookup from the same workbook."""
     decisions = {}
+    port_names = {}
     try:
         with pd.ExcelFile(io.BytesIO(payload), engine='openpyxl') as book:
             sheet = 'Route Eligibility' if 'Route Eligibility' in book.sheet_names else 'Query1'
@@ -267,6 +273,11 @@ def parse_route_eligibility(payload: bytes) -> dict[tuple[str, str], int | None]
         raise ValueError('Route eligibility workbook requires: ' + ', '.join(sorted(required)))
     for index, row in rows.iterrows():
         pair = tuple(clean_text(row[c]).upper() for c in PORT_COLUMNS)
+        for code, col in zip(pair, ('Departure Port Name', 'Arrival Port Name')):
+            name = clean_text(row.get(col))
+            if PORT_CODE.fullmatch(code) and name:
+                for label in [name, re.sub(r',\s*'+re.escape(code)+r'\s*$', '', name, flags=re.I)]:
+                    port_names.setdefault(port_name_key(label), set()).add(code)
         flag = clean_text(row[ELIGIBILITY])
         status = clean_text(row.get('WR Eligibility Status')).casefold()
         if not flag and not all(pair):
@@ -285,38 +296,56 @@ def parse_route_eligibility(payload: bytes) -> dict[tuple[str, str], int | None]
             decisions.setdefault(pair, set())
     if not decisions:
         raise ValueError('The route eligibility workbook has no valid directional port pairs.')
-    return {pair: next(iter(flags)) if len(flags) == 1 else None
-            for pair, flags in decisions.items()}
+    if 'JPYOK' in port_names.get('YOKOHAMA', set()):
+        port_names.setdefault('YOKOHOHAMA', set()).add('JPYOK')
+    return ({pair: next(iter(flags)) if len(flags) == 1 else None
+             for pair, flags in decisions.items()}, port_names)
 
 
 def eligibility_label(decision):
     return REVIEW if pd.isna(decision) else 'Eligible' if decision == 1 else 'Ineligible'
 
 
-def approval_port_pair(row):
-    """Use explicit endpoint codes or a route name made up of two complete codes."""
-    named = re.fullmatch(r'([A-Z]{2}[A-Z0-9]{3})\s*(?:TO\s+|[-–→]\s*|\s+)?([A-Z]{2}[A-Z0-9]{3})',
-                         clean_text(row['Route name']).upper())
-    pair = []
+def port_name_key(value):
+    ascii_name = unicodedata.normalize('NFKD', value).encode('ascii', 'ignore').decode()
+    return ' '.join(re.findall(r'[A-Z0-9]+', ascii_name.upper()))
+
+
+def approval_port_evidence(row, port_names):
+    """Read both endpoints, retaining disagreements for review."""
+    name = clean_text(row['Route name']).upper()
+    coded = re.fullmatch(r'([A-Z]{2}[A-Z0-9]{3})\s*(?:TO\s+|[-–→]\s*|\s+)?([A-Z]{2}[A-Z0-9]{3})', name)
+    named = re.split(r'\s+TO\s+|\s+[-–]\s+|\s*→\s*', name)
+    if coded:
+        named = list(coded.groups())
+    if len(named) != 2:
+        named = ['', '']
+
+    evidence = []
     for pos, (column, field) in enumerate(zip(PORT_COLUMNS, ('Departure', 'Destination'))):
         explicit = clean_text(row.get(column)).upper()
-        endpoint = re.match(r'^([A-Z]{2}[A-Z0-9]{3})\s+-\s+', clean_text(row[field]).upper())
-        candidates = {code for code in (explicit, endpoint[1] if endpoint else '',
-                                        named[pos + 1] if named else '')
-                      if PORT_CODE.fullmatch(code)}
-        pair.append(next(iter(candidates)) if len(candidates) == 1 else '')
-    return tuple(pair)
+        endpoint = re.match(r'^([A-Z]{2}[A-Z0-9]{3})(?:\s+-\s+|$)', clean_text(row[field]).upper())
+        codes = {code for code in (explicit, endpoint[1] if endpoint else '')
+                 if PORT_CODE.fullmatch(code)}
+        label = named[pos].strip()
+        from_name = ({label} if PORT_CODE.fullmatch(label)
+                     else port_names.get(port_name_key(label), set()))
+        if len(from_name) == 1 or (codes and from_name and codes.isdisjoint(from_name)):
+            codes.update(from_name)
+        evidence.append(codes)
+    return evidence
 
 
-def classify_approvals(frame, decisions):
-    """Assign one consistent eligibility per vessel/Route GUID across its history."""
+def classify_approvals(frame, decisions, port_names=None):
+    """Resolve each directed port pair across the vessel's Route GUID history."""
     out = frame.copy()
-    pairs_by_route = {}
+    by_route = {}
     for key, row in zip(out['_route_key'], out.to_dict('records')):
-        pair = approval_port_pair(row)
-        if all(pair):
-            pairs_by_route.setdefault(key, set()).add(pair)
-    resolved = {key: next(iter(pairs)) for key, pairs in pairs_by_route.items() if len(pairs) == 1}
+        known = by_route.setdefault(key, (set(), set()))
+        for combined, reported in zip(known, approval_port_evidence(row, port_names or {})):
+            combined.update(reported)
+    resolved = {key: tuple(next(iter(codes)) for codes in pair)
+                for key, pair in by_route.items() if all(len(codes) == 1 for codes in pair)}
     pairs = [resolved.get(key, ('', '')) for key in out['_route_key']]
     for pos, col in enumerate(PORT_COLUMNS):
         out[col] = [pair[pos] or None for pair in pairs]

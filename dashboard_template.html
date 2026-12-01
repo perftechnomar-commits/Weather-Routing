@@ -17,7 +17,7 @@ function updateVessels(){
  const ships=ROSTER.filter(r=>!$('fleet').value||r.Fleet===$('fleet').value)
   .sort((a,b)=>a['Vessel name'].localeCompare(b['Vessel name'])||a.IMO.localeCompare(b.IMO));
  $('vessel').innerHTML='<option value="">All vessels</option>'+ships.map(r=>'<option value="'+esc(r._vessel_key)+'">'+
-  esc(r['Vessel name']+(r.IMO?' ('+r.IMO+')':''))+'</option>').join('');
+  esc(r['Vessel name'])+'</option>').join('');
  if(ships.some(r=>r._vessel_key===old))$('vessel').value=old;
  selectedRoute=null;render();
 }

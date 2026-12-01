@@ -123,15 +123,21 @@ function coverageData() {
  }
  const hasPlan=r=>verified?
   r['WR Coverage Status']==='Approved WR plan recorded':Boolean(r['Candidate Route GUID']);
- const counts=new Map();
+ const counts=new Map(), byVessel=new Map();
  for (const r of eligible) {
   const month=(verified?r['Departure (UTC)']:r['End Date & Time GMT']).slice(0,7);
   const c=counts.get(month)||[0,0];
-  c[0]+=Number(hasPlan(r));c[1]++;
+  const matched=Number(hasPlan(r));
+  c[0]+=matched;c[1]++;
   counts.set(month,c);
+  const vessel=byVessel.get(r._vessel_key)||{
+   Vessel:r['Vessel name'],IMO:r.IMO,Fleet:r.Fleet,'Eligible voyages':0,'Matched plans':0};
+  vessel['Eligible voyages']++;
+  vessel['Matched plans']+=matched;
+  byVessel.set(r._vessel_key,vessel);
  }
  return {verified,available:verified||reports!==null,eligible:eligible.length,
-  matched:[...counts.values()].reduce((sum,c)=>sum+c[0],0),counts,from,to};
+  matched:[...counts.values()].reduce((sum,c)=>sum+c[0],0),counts,byVessel,from,to};
 }
 function coverageScorecard(c) {
  const detail=!c.available?'Dated voyage list unavailable':
@@ -158,6 +164,19 @@ function drawCoverageTrend(c) {
  }],{xaxis:{type:'date',dtick:'M1',tickformat:'%b %Y',automargin:true},
   yaxis:{range:[0,105],ticksuffix:'%',title:'WR Coverage'}});
 }
+function coverageGaps(c, approvalsByVessel) {
+ const title='<h2>Vessels with no matched WR plan</h2>';
+ if (!c.available) return title+'<p class="sub">Voyage data unavailable.</p>';
+ if (!c.eligible) return title+'<p class="sub">No eligible voyages in this selection.</p>';
+ const gaps=[...c.byVessel].filter(([,v])=>v['Matched plans']===0)
+  .map(([key,v])=>({...v,'Approved events':approvalsByVessel.get(key)?.length||0}))
+  .sort((a,b)=>b['Eligible voyages']-a['Eligible voyages']||a.Vessel.localeCompare(b.Vessel));
+ if (!gaps.length) return title+'<p class="sub">Every vessel with eligible voyages has at least one matched plan.</p>';
+ return title+'<p class="sub">'+fmt(gaps.length)+' of '+fmt(c.byVessel.size)+
+  ' vessels with eligible voyages have no matched plan. Approved events count records in the current selection. '+
+  'A missing match may need review.</p>'+
+  table(gaps,['Vessel','IMO','Fleet','Eligible voyages','Matched plans','Approved events']);
+}
 function overview(a){
  const coverage=coverageData();
  const by=new Map(buckets(a,r=>r._vessel_key)),present=new Set(RAW.map(r=>r._vessel_key));
@@ -170,7 +189,7 @@ function overview(a){
    'Activity status':events.length?'Records in selection':present.has(r._vessel_key)?
     'No records for selected filters':'No records in this extraction'};
  }).sort((a,b)=>b['Approval events']-a['Approval events']||a.Vessel.localeCompare(b.Vessel));
-$('content').innerHTML='<div class="cards overview-scorecards">'+card('SELECTED VESSELS',fmt(rows.length),'Includes vessels with zero WR approvals')+card('APPROVED EVENTS',fmt(a.length),'Includes reapprovals')+coverageScorecard(coverage)+'</div><h2>WR Coverage Trend</h2><div id="coverageTrend"></div><div id="planactivity"></div><h2 class="section-title section-divider">Approval Activity</h2><div class="two"><div class="panel"><h2>Approval events by period</h2><p class="sub">First recorded approval versus later approval events</p><div id="monthlynav"></div><div id="monthly" class="chart"></div><p class="sub">Approval order is based on the full extraction. Deletion status is applied separately. “First recorded” means the earliest approval available in this extraction; earlier history may be missing.</p></div><div class="panel"><h2>Activity by fleet</h2><p class="sub">Approval events, not WR voyage-coverage percentages</p><div id="fleetnav"></div><div id="fleetchart" class="chart"></div></div></div><h2>Vessel activity register</h2><p class="sub">WR approvals by vessel for the selected period.</p>'+table(rows,['Vessel','IMO','Fleet','Approval events','Unique plans','Routes','Eligible route IDs','Latest approval','Activity status'],{'Latest approval':dt})+'<button class="download" id="download" '+(!a.length?'disabled':'')+'>Download selected approval records · CSV</button>';
+$('content').innerHTML='<div class="cards overview-scorecards">'+card('SELECTED VESSELS',fmt(rows.length),'Includes vessels with zero WR approvals')+card('APPROVED EVENTS',fmt(a.length),'Includes reapprovals')+coverageScorecard(coverage)+'</div><h2>WR Coverage Trend</h2><div id="coverageTrend"></div>'+coverageGaps(coverage,by)+'<div id="planactivity"></div><h2 class="section-title section-divider">Approval Activity</h2><div class="two"><div class="panel"><h2>Approval events by period</h2><p class="sub">First recorded approval versus later approval events</p><div id="monthlynav"></div><div id="monthly" class="chart"></div><p class="sub">Approval order is based on the full extraction. Deletion status is applied separately. “First recorded” means the earliest approval available in this extraction; earlier history may be missing.</p></div><div class="panel"><h2>Activity by fleet</h2><p class="sub">Approval events, not WR voyage-coverage percentages</p><div id="fleetnav"></div><div id="fleetchart" class="chart"></div></div></div><h2>Vessel activity register</h2><p class="sub">WR approvals by vessel for the selected period.</p>'+table(rows,['Vessel','IMO','Fleet','Approval events','Unique plans','Routes','Eligible route IDs','Latest approval','Activity status'],{'Latest approval':dt})+'<button class="download" id="download" '+(!a.length?'disabled':'')+'>Download selected approval records · CSV</button>';
 drawCoverageTrend(coverage);drawPlans(a);drawActivity(a);$('download').onclick=()=>download(a)}
 
 function choose(a){let routes=Object.entries(group(a,'_route_key')).sort((a,b)=>b[1].length-a[1].length);if(!routes.some(g=>g[0]===selectedRoute))selectedRoute=routes[0][0];return '<label>Route to inspect · complete extracted history</label><select id="route">'+routes.map(([key,records])=>'<option '+(key===selectedRoute?'selected':'')+' value="'+esc(key)+'">'+esc(records[0]['Vessel name']+' · '+records.at(-1)['Route name']+' · '+records.length+' events · '+records[0]['Route GUID'].slice(0,8))+'</option>').join('')+'</select>'}

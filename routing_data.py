@@ -242,6 +242,14 @@ def parse_exports(exports):
 
 
 PORT_CODE = re.compile(r'[A-Z]{2}[A-Z0-9]{3}')
+# Equivalent port and terminal codes observed in the GTT and Marorka exports.
+PORT_CODE_ALIASES = {
+    'CNQIN': 'CNTAO', 'CNQDG': 'CNTAO',  # Qingdao
+    'CNSGH': 'CNSHA', 'CNYSA': 'CNSHA',  # Shanghai / Yangshan
+    'CNNBG': 'CNNGB', 'CNNBO': 'CNNGB', 'CNCHS': 'CNNGB',  # Ningbo
+    'CYTN': 'CNYTN',  # Yantian
+    'AUPBT': 'AUSYD',  # Sydney / Port Botany
+}
 PORT_COLUMNS = ['Departure Port Code', 'Arrival Port Code']
 ELIGIBILITY = 'WR Eligible'
 REVIEW = 'Needs review'
@@ -272,11 +280,12 @@ def parse_route_reference(payload: bytes):
     if not required.issubset(rows):
         raise ValueError('Route eligibility workbook requires: ' + ', '.join(sorted(required)))
     for index, row in rows.iterrows():
-        pair = tuple(clean_text(row[c]).upper() for c in PORT_COLUMNS)
-        for code, col in zip(pair, ('Departure Port Name', 'Arrival Port Name')):
+        raw_pair = tuple(clean_text(row[c]).upper() for c in PORT_COLUMNS)
+        pair = tuple(PORT_CODE_ALIASES.get(code, code) for code in raw_pair)
+        for raw_code, code, col in zip(raw_pair, pair, ('Departure Port Name', 'Arrival Port Name')):
             name = clean_text(row.get(col))
             if PORT_CODE.fullmatch(code) and name:
-                for label in [name, re.sub(r',\s*'+re.escape(code)+r'\s*$', '', name, flags=re.I)]:
+                for label in [name, re.sub(r',\s*'+re.escape(raw_code)+r'\s*$', '', name, flags=re.I)]:
                     port_names.setdefault(port_name_key(label), set()).add(code)
         flag = clean_text(row[ELIGIBILITY])
         status = clean_text(row.get('WR Eligibility Status')).casefold()
@@ -325,10 +334,10 @@ def approval_port_evidence(row, port_names):
     for pos, (column, field) in enumerate(zip(PORT_COLUMNS, ('Departure', 'Destination'))):
         explicit = clean_text(row.get(column)).upper()
         endpoint = re.match(r'^([A-Z]{2}[A-Z0-9]{3})(?:\s+-\s+|$)', clean_text(row[field]).upper())
-        codes = {code for code in (explicit, endpoint[1] if endpoint else '')
+        codes = {PORT_CODE_ALIASES.get(code, code) for code in (explicit, endpoint[1] if endpoint else '')
                  if PORT_CODE.fullmatch(code)}
         label = named[pos].strip()
-        from_name = ({label} if PORT_CODE.fullmatch(label)
+        from_name = ({PORT_CODE_ALIASES.get(label, label)} if label in PORT_CODE_ALIASES or PORT_CODE.fullmatch(label)
                      else port_names.get(port_name_key(label), set()))
         if len(from_name) == 1 or (codes and from_name and codes.isdisjoint(from_name)):
             codes.update(from_name)
@@ -377,7 +386,7 @@ def prepare_voyage_legs(payload, master, approvals, decisions):
     legs['Departure (UTC)'] = departures
     legs['Route GUID'] = legs['Route GUID'].str.lower()
     for col in PORT_COLUMNS:
-        legs[col] = legs[col].str.upper()
+        legs[col] = legs[col].str.upper().replace(PORT_CODE_ALIASES)
     if 'Vessel name' not in legs:
         legs['Vessel name'] = legs['IMO']
     legs['Vessel name'] = legs['Vessel name'].replace('', pd.NA).fillna(legs['IMO'])
@@ -432,8 +441,9 @@ def prepare_departure_reports(payload, master, approvals, decisions):
     rows = rows.loc[rows.ne('').any(axis=1)].copy()
     for col in ['IMO', 'ReportId']:
         rows[col] = rows[col].str.replace(r'\.0$', '', regex=True)
-    for col in [*PORT_COLUMNS, 'Voyage number']:
-        rows[col] = rows[col].str.upper()
+    for col in PORT_COLUMNS:
+        rows[col] = rows[col].str.upper().replace(PORT_CODE_ALIASES)
+    rows['Voyage number'] = rows['Voyage number'].str.upper()
     for col in (REPORT_START, REPORT_END):
         values = rows[col]
         iso = values.str.match(r'^\d{4}-\d{2}-\d{2}(?:[T ].*)?$')

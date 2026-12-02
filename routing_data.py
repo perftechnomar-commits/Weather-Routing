@@ -4,7 +4,10 @@ import csv
 import io
 import re
 import unicodedata
-from datetime import date
+from datetime import date, datetime
+from zipfile import BadZipFile
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 import pandas as pd
 
 DATE_COLUMNS = ['Approval timestamp (UTC)', 'Unapproval timestamp (UTC)', 'ETD (UTC)', 'ETA (UTC)']
@@ -197,13 +200,67 @@ def parse_exports(exports):
     """Merge dated export snapshots before calculating approval sequences."""
     if not exports:
         raise ValueError('No dated Technomar approved-route CSVs found.')
-    merged = {}
-    wrapped = 0
-    fields = list(REQUIRED_COLUMNS)
+    sources = []
     for filename, payload in sorted(exports):
         if not EXPORT_PATTERN.fullmatch(filename):
             raise ValueError(f'Unexpected export filename: {filename}')
         reader = csv.reader(io.StringIO(payload.decode('utf-8-sig'), newline=''))
+        sources.append((filename, reader))
+    return _parse_export_rows(sources)
+
+
+def parse_approved_routes_workbook(payload: bytes):
+    """Read the combined, values-only approval export."""
+    filename = 'approved_routes.xlsx'
+    try:
+        book = load_workbook(io.BytesIO(payload), read_only=True, data_only=True)
+    except (OSError, ValueError, BadZipFile, InvalidFileException) as exc:
+        raise ValueError(f'{filename}: unable to read workbook') from exc
+    try:
+        if 'Approved Routes' not in book.sheetnames:
+            raise ValueError(f'{filename}: expected a sheet named Approved Routes')
+        values = book['Approved Routes'].values
+        headers = [str(value).strip() if value is not None else '' for value in next(values, ())]
+        while headers and not headers[-1]:
+            headers.pop()
+        if not headers or not all(headers):
+            raise ValueError(f'{filename}: expected one header row with no blank column names')
+
+        def rows():
+            yield headers
+            for number, row in enumerate(values, 2):
+                if any(value is not None for value in row[len(headers):]):
+                    raise ValueError(f'{filename}: data without a column header in row {number}')
+                yield [_workbook_value(field, value) for field, value in zip(headers, row)]
+
+        return _parse_export_rows([(filename, rows())])
+    finally:
+        book.close()
+
+
+def _workbook_value(field, value):
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    value = str(value).strip()
+    if field in DATE_COLUMNS and re.match(r'^\d{1,2}/\d{1,2}/\d{4}(?:\s|$)', value):
+        timestamp = pd.to_datetime(value, dayfirst=True, errors='coerce', utc=True)
+        return timestamp.isoformat() if pd.notna(timestamp) else value
+    if FIELD_ALIASES.get(field, field) in NUMERIC_COLUMNS and re.fullmatch(
+        r'[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?', value
+    ):
+        return value.replace(',', '')
+    return value
+
+
+def _parse_export_rows(sources):
+    merged = {}
+    wrapped = 0
+    fields = list(REQUIRED_COLUMNS)
+    for filename, reader in sources:
         header = [FIELD_ALIASES.get(h.strip(), h.strip()) for h in next(reader, [])]
         missing = set(REQUIRED_COLUMNS) - OPTIONAL_FIELDS - set(header)
         if missing or len(set(header)) != len(header):
@@ -236,7 +293,7 @@ def parse_exports(exports):
     writer = csv.DictWriter(buffer, fieldnames=fields)
     writer.writeheader()
     writer.writerows(merged.values())
-    df, audit = parse_extraction(buffer.getvalue().encode('utf-8'), max(name for name, _ in exports))
+    df, audit = parse_extraction(buffer.getvalue().encode('utf-8'), sources[-1][0])
     audit['wrapped_records'] = wrapped
     return df, audit
 

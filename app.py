@@ -3,8 +3,15 @@ Run with: streamlit run app.py
 """
 from pathlib import Path
 import hashlib
+from importlib import reload
 import streamlit as st
 import hmac
+import routing_data
+
+# A Streamlit rerun can retain the module imported before a repository update.
+if not hasattr(routing_data, "parse_approved_routes_workbook"):
+    reload(routing_data)
+
 from routing_data import (EXPORT_PATTERN, parse_exports, parse_approved_routes_workbook,
                           parse_fleet_master, attach_fleets,
                           parse_route_reference, classify_approvals, prepare_voyage_legs,

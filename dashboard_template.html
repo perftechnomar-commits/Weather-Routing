@@ -28,7 +28,7 @@ function updateVessels(){
 function isoDate(value){let m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);if(!m)return null;let iso=m[3]+'-'+m[2]+'-'+m[1],d=new Date(iso+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===iso?iso:null}
 function data(){return RAW.filter(r=>inFleetScope(r)&&r['Approval timestamp (UTC)'].slice(0,10)>=isoDate($('from').value)&&r['Approval timestamp (UTC)'].slice(0,10)<=isoDate($('to').value)&&($('scope').value==='All historical approvals'||($('scope').value==='With deletion flags'?r._deleted:!r._deleted)))}
 function card(label,value,detail){return '<div class="card"><small>'+label+'</small><strong>'+value+'</strong><span>'+detail+'</span></div>'}
-function table(rows,cols,formatters={}){return '<div class="tablewrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(formatters[c]?formatters[c](r[c]):typeof r[c]==='number'?fmt(r[c],Number.isInteger(r[c])?0:2):r[c])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+function table(rows,cols,formatters={},labels={}){return '<div class="tablewrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(labels[c]??c)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(formatters[c]?formatters[c](r[c]):typeof r[c]==='number'?fmt(r[c],Number.isInteger(r[c])?0:2):r[c])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
 function plot(id,traces,extra={}){Plotly.newPlot(id,traces,{font:{family:'Segoe UI,Arial',size:12,color:'#365561'},paper_bgcolor:'transparent',plot_bgcolor:'transparent',margin:{t:30,l:50,r:30,b:50},height:330,legend:{orientation:'h',y:1.16,itemclick:'toggleothers',itemdoubleclick:false},xaxis:{showgrid:false},yaxis:{gridcolor:'#e2e9ed',zeroline:false},...extra},{responsive:true,displaylogo:false})}
 let drillSignature='',fleetPath=[],monthPath=[];
 function monthLabel(m){return new Date(m+'-01T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'})}
@@ -193,7 +193,7 @@ function coverageDrillTable(gaps,c){
  const id='coverage-detail-'+i;
  const voyages=(byKey.get(v._key)||[]).slice().sort((a,b)=>String(a[c.verified?'Departure (UTC)':'End Date & Time GMT']).localeCompare(String(b[c.verified?'Departure (UTC)':'End Date & Time GMT'])));
  return '<tr class="coverage-parent" data-detail="'+id+'">'+cols.map((k,j)=>'<td>'+(j===0?'<button type="button" class="coverage-expand" aria-expanded="false" aria-controls="'+id+'" aria-label="Expand '+esc(v.Vessel)+'">+</button><span class="coverage-vessel">'+esc(v[k])+'</span>':esc(typeof v[k]==='number'?fmt(v[k]):v[k]))+'</td>').join('')+'</tr>'+
- '<tr class="coverage-detail" id="'+id+'" hidden><td colspan="6"><h3>'+esc(v.Vessel)+' · Unmatched eligible voyages ('+fmt(voyages.length)+')</h3><p class="sub">Exact records used by the existing coverage calculation. '+(c.verified?'Independent leg ledger.':'Marorka departure reports; report end is the existing coverage date.')+'</p>'+table(voyages,voyageCols,dates)+
+ '<tr class="coverage-detail" id="'+id+'" hidden><td colspan="6"><h3>'+esc(v.Vessel)+' · Unmatched eligible voyages ('+fmt(voyages.length)+')</h3><p class="sub">Exact records used by the existing coverage calculation. '+(c.verified?'Independent leg ledger.':'Marorka departure reports; report end is the existing coverage date.')+'</p>'+table(voyages,voyageCols,dates,{'Start Date & Time GMT':'Report Start Date & Time GMT','End Date & Time GMT':'Report End Date & Time GMT'})+
  '</td></tr>';
  }).join('')+'</tbody></table></div>';
 }

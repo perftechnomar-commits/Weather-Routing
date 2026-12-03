@@ -584,4 +584,20 @@ def prepare_departure_reports(payload, master, approvals, decisions):
         rows.at[idx, 'WR Match Status'] = ('Candidate · voyage number agrees'
             if rows.at[idx, 'Voyage number'] and plan['Voyage number'] else 'Candidate · voyage number missing')
 
+    # Display-only source labels; attach after all matching and deduplication.
+    for source_code, code, name in zip(('Departure Port', 'Arrival Port'), PORT_COLUMNS,
+                                       ('Departure Port Name', 'Arrival Port Name')):
+        if name not in source:
+            continue
+        labels = source[['IMO', 'ReportId', source_code, name]].copy()
+        for field in ('IMO', 'ReportId'):
+            labels[field] = labels[field].str.strip().str.replace(r'\.0$', '', regex=True)
+        labels[source_code] = labels[source_code].str.strip().str.upper()
+        labels[name] = labels[name].str.strip()
+        labels = labels.loc[labels[name].ne('')]
+        lookup = labels.groupby(['IMO', 'ReportId', source_code])[name].agg(
+            lambda values: next(iter(set(values))) if values.nunique() == 1 else '')
+        rows[name] = [lookup.get(key, '') for key in
+                      rows[['IMO', 'ReportId', code]].itertuples(index=False, name=None)]
+
     return attach_fleets(rows, master)

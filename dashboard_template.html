@@ -178,25 +178,23 @@ function coverageGaps(c, approvalsByVessel) {
  if (!gaps.length) return title+'<p class="sub">Every vessel with eligible voyages has at least one matched plan.</p>';
  return title+'<p class="sub">'+fmt(gaps.length)+' of '+fmt(c.byVessel.size)+
   ' vessels with eligible voyages have no matched plan. Approved events count records in the current selection. '+
-  'A missing match may need review. Click any column header to sort; expand a vessel to inspect its voyages and source approvals.</p>'+
-  coverageDrillTable(gaps,c,approvalsByVessel);
+  'A missing match may need review. Click any column header to sort; expand a vessel to inspect its voyages.</p>'+
+  coverageDrillTable(gaps,c);
 }
 
-function coverageDrillTable(gaps,c,approvalsByVessel){
+function coverageDrillTable(gaps,c){
  const cols=['Vessel','IMO','Fleet','Eligible voyages','Matched plans','Approved events'];
  const voyageCols=c.verified?['Voyage Leg ID','Voyage number','Departure Port Code','Arrival Port Code','Departure (UTC)','WR Eligibility Status','WR Coverage Status','WR Link Status','Route GUID']:
- ['ReportId','Voyage number','Departure Port Code','Arrival Port Code','Start Date & Time GMT','End Date & Time GMT','WR Eligibility Status','WR Match Status','Candidate Route GUID','Candidate ETD (UTC)'];
- const approvalCols=['Route name','Voyage number','Departure Port Code','Arrival Port Code','ETD (UTC)','Approval timestamp (UTC)','Route GUID','Passage plan GUID'];
- const dates=Object.fromEntries(['Departure (UTC)','Start Date & Time GMT','End Date & Time GMT','Candidate ETD (UTC)','ETD (UTC)','Approval timestamp (UTC)'].map(k=>[k,dt]));
+ ['ReportId','Voyage number','Departure Port Code','Departure Port Name','Arrival Port Code','Arrival Port Name','Start Date & Time GMT','End Date & Time GMT','WR Eligibility Status','WR Match Status'];
+ const dates=Object.fromEntries(['Departure (UTC)','Start Date & Time GMT','End Date & Time GMT'].map(k=>[k,dt]));
  const byKey=new Map();
  for(const r of c.eligibleRows){if(!c.hasPlan(r)){if(!byKey.has(r._vessel_key))byKey.set(r._vessel_key,[]);byKey.get(r._vessel_key).push(r)}}
  return '<div class="tablewrap"><table id="coverage-gaps-table"><thead><tr>'+cols.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+gaps.map((v,i)=>{
  const id='coverage-detail-'+i;
  const voyages=(byKey.get(v._key)||[]).slice().sort((a,b)=>String(a[c.verified?'Departure (UTC)':'End Date & Time GMT']).localeCompare(String(b[c.verified?'Departure (UTC)':'End Date & Time GMT'])));
- const approvals=approvalsByVessel.get(v._key)||[];
  return '<tr class="coverage-parent" data-detail="'+id+'">'+cols.map((k,j)=>'<td>'+(j===0?'<button type="button" class="coverage-expand" aria-expanded="false" aria-controls="'+id+'" aria-label="Expand '+esc(v.Vessel)+'">+</button><span class="coverage-vessel">'+esc(v[k])+'</span>':esc(typeof v[k]==='number'?fmt(v[k]):v[k]))+'</td>').join('')+'</tr>'+
  '<tr class="coverage-detail" id="'+id+'" hidden><td colspan="6"><h3>'+esc(v.Vessel)+' · Unmatched eligible voyages ('+fmt(voyages.length)+')</h3><p class="sub">Exact records used by the existing coverage calculation. '+(c.verified?'Independent leg ledger.':'Marorka departure reports; report end is the existing coverage date.')+'</p>'+table(voyages,voyageCols,dates)+
- '<details><summary>GTT approval evidence in current selection ('+fmt(approvals.length)+')</summary><p class="sub">Vessel-level approval events, not inferred voyage matches. Route names are displayed as supplied to the dashboard. Compare identifiers, ports and UTC timestamps manually.</p>'+(approvals.length?table(approvals,approvalCols,dates):'<p class="sub">No approval events in the current selection.</p>')+'</details></td></tr>';
+ '</td></tr>';
  }).join('')+'</tbody></table></div>';
 }
 

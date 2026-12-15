@@ -508,7 +508,10 @@ def prepare_departure_reports(payload, master, approvals, decisions):
     source.columns = source.columns.str.strip()
     if not set(REPORT_FIELDS).issubset(source):
         return None  # The old six-column workbook has no dated matching evidence.
-    optional_fields = [field for field in (*REPORT_TIMING_FIELDS, 'ETD', 'ETB', 'Departure Port Name', 'Arrival Port Name')
+    for local, original in (('ETD (LT)', 'ETD'), ('ETB (LT)', 'ETB')):
+        if local in source:
+            source[original] = source[local]
+    optional_fields = [field for field in (*REPORT_TIMING_FIELDS, 'ETD', 'ETB', 'Estimated days', 'Departure Port Name', 'Arrival Port Name')
                        if field in source]
     rows = (source[REPORT_FIELDS + optional_fields].apply(lambda col: col.str.strip())
             .rename(columns={'Vessel Name': 'Vessel name', 'Departure Port': PORT_COLUMNS[0],
@@ -533,9 +536,12 @@ def prepare_departure_reports(payload, master, approvals, decisions):
 
     start, end = rows[REPORT_START], rows[REPORT_END]
 
-    if {'ETD', 'ETB'}.issubset(rows):
+    if 'Estimated days' in rows:
+        days = pd.to_numeric(rows['Estimated days'].str.replace(',', '.', regex=False), errors='coerce')
+        rows['Estimated days'] = days.where(days.gt(0))
+    elif {'ETD', 'ETB'}.issubset(rows):
         estimate = rows['ETB'] - rows['ETD']
-        rows['Estimated hours'] = estimate.dt.total_seconds().div(3600).where(
+        rows['Estimated days'] = estimate.dt.total_seconds().div(86400).where(
             estimate.gt(pd.Timedelta(0))).round(2)
     rows['Report time issue'] = (start.isna() | end.isna() | end.lt(start))
     rows = rows.drop_duplicates().reset_index(drop=True)

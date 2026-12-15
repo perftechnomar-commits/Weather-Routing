@@ -186,7 +186,7 @@ function coverageDrillTable(gaps,c){
  const cols=['Vessel','IMO','Fleet','Eligible voyages','Matched plans','Approved events'];
  const voyageCols=c.verified?['Voyage Leg ID','Voyage number','Departure Port Code','Arrival Port Code','Departure (UTC)','WR Eligibility Status','WR Coverage Status','WR Link Status','Route GUID']:
  ['ReportId','Voyage number','Departure Port Code','Departure Port Name','Arrival Port Code','Arrival Port Name','ETD','ETB','Estimated days','WR Eligibility Status','WR Match Status'];
- const dates={'Departure (UTC)':dt,'ETD':dt,'ETB':dt,'Estimated days':value=>fmt(value,Number.isInteger(value)?0:2)};
+ const dates={'Departure (UTC)':dt,'ETD':dt,'ETB':dt,'Estimated days':value=>fmt(value,Number.isInteger(value)?0:1)};
  const byKey=new Map();
  for(const r of c.eligibleRows){if(!c.hasPlan(r)){if(!byKey.has(r._vessel_key))byKey.set(r._vessel_key,[]);byKey.get(r._vessel_key).push(r)}}
  return '<div class="tablewrap"><table id="coverage-gaps-table"><thead><tr>'+cols.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+gaps.map((v,i)=>{
